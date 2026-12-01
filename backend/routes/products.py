@@ -34,6 +34,15 @@ async def create_product(product: ProductCreate, request: Request):
     # source) but the listing joins the admin review queue.
     needs_admin_review = any(m["status"] == "unverified" for m in moderation)
 
+    # Per-size stock — when the brand supplied `stock_by_size`, store it
+    # and derive the pooled `stock` from its sum so sort-by-stock and
+    # existing readers that only know `stock` still work. Split sets skip
+    # this (their per-size stock is a later extension).
+    use_sbs = product.stock_by_size is not None and not (
+        product.listing_type == "set" and product.sizing_mode == "split"
+    )
+    effective_stock = int(sum(product.stock_by_size.values())) if use_sbs else product.stock
+
     product_doc = {
         "brand_id": str(brand["_id"]),
         "brand_name": brand["brand_name"],
@@ -43,7 +52,8 @@ async def create_product(product: ProductCreate, request: Request):
         "category": product.category,
         "sizes": product.sizes,
         "images": product.images,
-        "stock": product.stock,
+        "stock": effective_stock,
+        "stock_by_size": product.stock_by_size if use_sbs else None,
         "shipping_cost": product.shipping_cost,
         "colour": product.colour,
         "material": product.material,
@@ -393,6 +403,22 @@ async def update_product(product_id: str, payload: ProductUpdate, request: Reque
         merged_sizes = update_fields.get("sizes") if "sizes" in update_fields else product.get("sizes")
         if not merged_sizes:
             raise HTTPException(status_code=422, detail="At least one size is required.")
+
+    # Per-size stock on update. When the caller sends `stock_by_size`,
+    # it REPLACES the current per-size dict (not merged) so unsetting a
+    # size here actually removes it. We also prune keys that are no
+    # longer in the selected `sizes` list, and derive pooled `stock`.
+    # Split sets opt out of per-size stock entirely.
+    merged_sizing_mode = update_fields.get("sizing_mode") if "sizing_mode" in update_fields else product.get("sizing_mode")
+    is_split_set = effective_type == "set" and merged_sizing_mode == "split"
+    if "stock_by_size" in update_fields and update_fields["stock_by_size"] is not None and not is_split_set:
+        selected = set(merged_sizes or [])
+        pruned = {s: int(q) for s, q in update_fields["stock_by_size"].items() if s in selected and int(q) >= 0}
+        update_fields["stock_by_size"] = pruned
+        update_fields["stock"] = int(sum(pruned.values()))
+    elif is_split_set and "stock_by_size" in update_fields:
+        # Never persist stock_by_size on split sets — clear it if present
+        update_fields["stock_by_size"] = None
 
     if update_fields:
         await db.products.update_one(

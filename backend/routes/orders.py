@@ -701,54 +701,77 @@ async def settle_paid_order(order: dict, payment_intent_id: Optional[str] = None
         pass
 
     # Stock decrement — single-item path unchanged, cart path walks items[].
+    # Per-size stock: if the product has `stock_by_size`, decrement the
+    # exact size's qty atomically. Legacy products without stock_by_size
+    # fall back to the pooled `stock` counter.
+    async def _decrement_stock(product_id_str: str, size_key: Optional[str], qty: int) -> bool:
+        try:
+            p_oid = ObjectId(product_id_str)
+        except Exception:
+            logger.error(f"settle_paid_order: invalid product_id: {product_id_str}")
+            return False
+        product = await db.products.find_one({"_id": p_oid}, {"stock_by_size": 1})
+        if product and product.get("stock_by_size") is not None and size_key:
+            # Per-size atomic decrement — the filter requires the specific
+            # size's qty to be >= the quantity we need. If another buyer
+            # drained it first, modified_count will be 0 and we flag oversold.
+            size_path = f"stock_by_size.{size_key}"
+            res = await db.products.update_one(
+                {"_id": p_oid, size_path: {"$gte": qty}},
+                {"$inc": {size_path: -qty, "stock": -qty}},
+            )
+            return res.modified_count > 0
+        # Legacy pooled stock
+        res = await db.products.update_one(
+            {"_id": p_oid, "stock": {"$gte": qty}},
+            {"$inc": {"stock": -qty}}
+        )
+        return res.modified_count > 0
+
     items = order.get("items") or None
     if items:
         for ln in items:
             if ln.get("is_preorder"):
                 continue  # pre-order lines have no stock to decrement
             qty = int(ln.get("quantity") or 1)
-            try:
-                p_oid = ObjectId(ln["product_id"])
-            except Exception:
-                logger.error(f"settle_paid_order: invalid product_id in order items: {ln.get('product_id')}")
-                continue
-            stock_result = await db.products.update_one(
-                {"_id": p_oid, "stock": {"$gte": qty}},
-                {"$inc": {"stock": -qty}}
-            )
-            if stock_result.modified_count == 0:
+            # Use the line's size for per-size dec (None for split sets)
+            size_key = ln.get("size") or None
+            ok = await _decrement_stock(ln["product_id"], size_key, qty)
+            if not ok:
                 await db.orders.update_one({"_id": order["_id"]}, {"$set": {"oversold": True}})
                 logger.error(
                     f"OVERSOLD (cart): order settled but not enough stock — manual refund required "
-                    f"(order={order['_id']} product={ln['product_id']} qty={qty})"
+                    f"(order={order['_id']} product={ln['product_id']} size={size_key} qty={qty})"
                 )
                 await create_notification(
                     user_id=None,
                     brand_id=order["brand_id"],
                     notification_type="oversold_order",
                     title="Action needed: oversold order",
-                    message=f"Order #{str(order['_id'])[-6:]} for {ln.get('product_name')} settled but stock ran out mid-checkout. Please arrange a refund for this line via support.",
+                    message=f"Order #{str(order['_id'])[-6:]} for {ln.get('product_name')} ({size_key or 'n/a'}) settled but stock ran out mid-checkout. Please arrange a refund for this line via support.",
                     metadata={"order_id": str(order["_id"]), "product_id": ln["product_id"]},
                 )
     elif not is_preorder:
-        # Legacy single-item order — unchanged behaviour.
-        stock_result = await db.products.update_one(
-            {"_id": ObjectId(order["product_id"]), "stock": {"$gt": 0}},
-            {"$inc": {"stock": -1}}
-        )
-        if stock_result.modified_count == 0:
-            # Oversold — another buyer got the last unit. Flag for manual refund.
+        # Legacy single-item order — decrement per-size when the product
+        # has stock_by_size, otherwise pooled. `order["size"]` is the
+        # buyer's chosen size string (e.g. "M") which matches the key.
+        size_key = order.get("size") or None
+        # Split-set "Top: M / Bottom: L" shouldn't hit stock_by_size
+        # anyway because split sets never carry it; _decrement_stock
+        # falls back to pooled in that case.
+        ok = await _decrement_stock(order["product_id"], size_key, 1)
+        if not ok:
             await db.orders.update_one({"_id": order["_id"]}, {"$set": {"oversold": True}})
             logger.error(
                 f"OVERSOLD: order settled but no stock remained — manual refund required "
-                f"(order={order['_id']} product={order['product_id']})"
+                f"(order={order['_id']} product={order['product_id']} size={size_key})"
             )
             await create_notification(
                 user_id=None,
                 brand_id=order["brand_id"],
                 notification_type="oversold_order",
                 title="Action needed: oversold order",
-                message=f"Order #{str(order['_id'])[-6:]} for {order['product_name']} settled after the last unit had already sold — the item sold twice. Please arrange a refund for this order via support.",
+                message=f"Order #{str(order['_id'])[-6:]} for {order['product_name']} ({size_key or 'n/a'}) settled after the last unit had already sold — the item sold twice. Please arrange a refund for this order via support.",
                 metadata={"order_id": str(order["_id"]), "product_id": order["product_id"]},
             )
     

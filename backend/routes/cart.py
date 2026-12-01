@@ -116,8 +116,44 @@ async def _validate_and_price_cart(items: List[CartLineItem]) -> Tuple[dict, Lis
 
     # Post-pass: per-product stock / pre-order cap checks accounting for
     # the full quantity requested in THIS cart (not just one unit).
+    # Per-size stock takes priority over pooled `stock` when present.
+    # `stock_wanted_by_size[product_id][size]` counts per-size demand so a
+    # cart with two lines of the same product+size doesn't double-dip.
+    stock_wanted_by_size: Dict[str, Dict[str, int]] = {}
+    for it in items:
+        p = products_by_id.get(it.product_id)
+        if not p or p.get("is_preorder"):
+            continue
+        # Split sets don't have stock_by_size — fall through to pooled check
+        if p.get("listing_type") == "set" and p.get("sizing_mode") == "split":
+            continue
+        sbs = p.get("stock_by_size")
+        if sbs is None:
+            continue  # legacy pooled check below handles it
+        # resolve the effective size key (same as display_size for single/unified)
+        key = it.size
+        if key is None:
+            continue
+        stock_wanted_by_size.setdefault(it.product_id, {}).setdefault(key, 0)
+        stock_wanted_by_size[it.product_id][key] += int(it.quantity or 1)
+
+    for product_id, wanted_map in stock_wanted_by_size.items():
+        p = products_by_id[product_id]
+        sbs = p.get("stock_by_size") or {}
+        for size, qty in wanted_map.items():
+            available = int(sbs.get(size, 0))
+            if available < qty:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Only {available} left of '{p['name']}' in size {size} — please reduce the quantity.",
+                )
+
     for product_id, qty in stock_wanted.items():
         p = products_by_id[product_id]
+        # Skip pooled check if this product uses per-size stock (already
+        # covered above); only legacy-pooled products rely on `stock`.
+        if p.get("stock_by_size"):
+            continue
         if int(p.get("stock") or 0) < qty:
             raise HTTPException(
                 status_code=400,

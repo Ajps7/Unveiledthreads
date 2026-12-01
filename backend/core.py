@@ -150,13 +150,26 @@ def resolve_purchase_size(product: dict, size: Optional[str],
     Raises HTTPException(400) on any invalid combination so both authed and
     guest checkouts share the same validation and error messages. Single
     items keep their original shape — this helper is a no-op for them.
+
+    Per-size stock (added 2026-11): when `stock_by_size` is on the product
+    we additionally refuse any size whose remaining qty is 0. Legacy
+    products without `stock_by_size` fall back to pooled `stock`, which is
+    checked downstream in the cart validator.
     """
     listing_type = product.get("listing_type") or "single"
+    stock_by_size = product.get("stock_by_size") or None
+
+    def _size_available(s: str) -> bool:
+        if stock_by_size is None:
+            return True  # legacy pooled — downstream will check
+        return int(stock_by_size.get(s, 0)) > 0
 
     # Single item — existing behaviour. One `size` picked from `sizes`.
     if listing_type == "single":
         if not size or size not in (product.get("sizes") or []):
             raise HTTPException(status_code=400, detail="Selected size is not available")
+        if not product.get("is_preorder") and not _size_available(size):
+            raise HTTPException(status_code=400, detail=f"Size {size} is sold out")
         return size, {"mode": "single", "size": size}
 
     # Set listings
@@ -164,6 +177,8 @@ def resolve_purchase_size(product: dict, size: Optional[str],
     if sizing_mode == "unified":
         if not size or size not in (product.get("sizes") or []):
             raise HTTPException(status_code=400, detail="Selected size is not available")
+        if not product.get("is_preorder") and not _size_available(size):
+            raise HTTPException(status_code=400, detail=f"Size {size} is sold out")
         return size, {"mode": "unified", "size": size}
 
     if sizing_mode == "split":
@@ -347,6 +362,12 @@ class ProductCreate(BaseModel):
     sizes: List[str] = Field(default_factory=list, max_length=15)
     images: List[str] = Field(min_length=1, max_length=10)
     stock: int = Field(default=0, ge=0, le=100000)
+    # ---- Per-size stock (added 2026-11) ----
+    # Optional dict {size -> qty}. When present it takes precedence over the
+    # legacy pooled `stock` field. Legacy products that only have `stock`
+    # keep working as a pooled total. Not applicable to split-sized sets
+    # (top_sizes / bottom_sizes) — those keep their current shape for now.
+    stock_by_size: Optional[Dict[str, int]] = None
     shipping_cost: float = Field(default=3.99, ge=0, le=100)
     colour: Optional[str] = Field(default=None, max_length=50)
     material: Optional[str] = Field(default=None, max_length=50)
@@ -375,6 +396,23 @@ class ProductCreate(BaseModel):
     materials: Optional[str] = Field(default=None, max_length=120)
     fit_notes: Optional[str] = Field(default=None, max_length=200)
     care: Optional[str] = Field(default=None, max_length=200)
+
+    @field_validator("sizes")
+    @classmethod
+    def _dedupe_sizes(cls, v):
+        # Defensive: strip and dedupe while preserving order. Guarantees the
+        # stored `sizes` is a clean subset of what the brand selected —
+        # never a full-list default via accidental spread.
+        if not v:
+            return v
+        seen = set()
+        out = []
+        for s in v:
+            s = (s or "").strip()
+            if s and s not in seen:
+                seen.add(s)
+                out.append(s)
+        return out
 
     @field_validator("gender")
     @classmethod
@@ -446,6 +484,35 @@ class ProductCreate(BaseModel):
                 raise ValueError("Split sizing needs at least one bottom size")
         return self
 
+    @model_validator(mode="after")
+    def _validate_stock_by_size(self):
+        """Per-size stock rules (applies to single + unified-set listings).
+
+        Split sets keep their existing pooled `stock` for now — spec notes
+        this as a later extension. For every other shape:
+          * each value must be >= 0,
+          * keys must be a subset of the product's `sizes`,
+          * if the product isn't a pre-order, at least ONE size must have
+            qty > 0 (pre-orders can be all-zero — they sell against the
+            preorder_limit, not live stock).
+        """
+        if self.stock_by_size is None:
+            return self
+        # Split sets: ignore per-size stock entirely for now
+        if self.listing_type == "set" and self.sizing_mode == "split":
+            return self
+        allowed = set(self.sizes or [])
+        total = 0
+        for size, qty in self.stock_by_size.items():
+            if size not in allowed:
+                raise ValueError(f"stock_by_size key '{size}' isn't in this product's sizes")
+            if not isinstance(qty, int) or qty < 0 or qty > 100000:
+                raise ValueError(f"stock_by_size['{size}'] must be an integer between 0 and 100000")
+            total += qty
+        if not self.is_preorder and total <= 0:
+            raise ValueError("Set a quantity > 0 on at least one size")
+        return self
+
 
 class ProductUpdate(BaseModel):
     name: Optional[str] = Field(default=None, min_length=2, max_length=120)
@@ -455,6 +522,7 @@ class ProductUpdate(BaseModel):
     sizes: Optional[List[str]] = Field(default=None, max_length=15)
     images: Optional[List[str]] = Field(default=None, min_length=1, max_length=10)
     stock: Optional[int] = Field(default=None, ge=0, le=100000)
+    stock_by_size: Optional[Dict[str, int]] = None
     shipping_cost: Optional[float] = Field(default=None, ge=0, le=100)
     colour: Optional[str] = Field(default=None, max_length=50)
     material: Optional[str] = Field(default=None, max_length=50)

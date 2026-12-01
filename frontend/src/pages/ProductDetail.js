@@ -71,9 +71,21 @@ export default function ProductDetail() {
   const isSet = product?.listing_type === 'set';
   const isSplitSet = isSet && product?.sizing_mode === 'split';
   const isUnifiedSet = isSet && product?.sizing_mode === 'unified';
+
+  // Per-size stock: when the product has `stock_by_size`, a size is only
+  // selectable if its qty > 0 (pre-orders ignore this — they sell against
+  // preorder_limit, not live stock). Legacy products without stock_by_size
+  // fall back to pooled stock, which the cart/preview endpoint re-checks.
+  const sizeStock = product?.stock_by_size || null;
+  const isSizeAvailable = (size) => {
+    if (product?.is_preorder) return true;       // pre-order sells regardless of size stock
+    if (!sizeStock) return true;                 // legacy pooled — pooled stock gates buy button
+    return (sizeStock[size] || 0) > 0;
+  };
+
   const sizeChoiceComplete = isSplitSet
     ? !!(selectedTopSize && selectedBottomSize)
-    : !!selectedSize;
+    : !!(selectedSize && isSizeAvailable(selectedSize));
 
   useEffect(() => {
     if (!user) { setReferralCredit(0); return; }
@@ -352,17 +364,33 @@ export default function ProductDetail() {
               <div className="mb-8">
                 <label className="block text-sm font-medium text-[#C0C0C0] uppercase tracking-wider mb-3">Size</label>
                 <div className="flex flex-wrap gap-2">
-                  {product.sizes.map((size) => (
-                    <button
-                      key={size}
-                      onClick={() => setSelectedSize(size)}
-                      className={`min-h-[44px] min-w-[52px] px-4 py-2 border transition-all ${selectedSize === size ? 'border-[#39FF14] bg-[#39FF14]/10 text-[#39FF14]' : 'border-white/20 text-white hover:border-white/40'}`}
-                      data-testid={`size-${size}`}
-                    >
-                      {size}
-                    </button>
-                  ))}
+                  {product.sizes.map((size) => {
+                    const available = isSizeAvailable(size);
+                    const isSelected = selectedSize === size;
+                    return (
+                      <button
+                        key={size}
+                        onClick={() => available && setSelectedSize(size)}
+                        disabled={!available}
+                        aria-disabled={!available}
+                        className={`relative min-h-[44px] min-w-[52px] px-4 py-2 border transition-all ${
+                          !available
+                            ? 'border-white/10 text-[#4B5563] bg-[#0A0A0A] cursor-not-allowed line-through'
+                            : isSelected
+                              ? 'border-[#39FF14] bg-[#39FF14]/10 text-[#39FF14]'
+                              : 'border-white/20 text-white hover:border-white/40'
+                        }`}
+                        data-testid={`size-${size}`}
+                        title={available ? undefined : 'Sold out'}
+                      >
+                        {size}
+                      </button>
+                    );
+                  })}
                 </div>
+                {sizeStock && !product.is_preorder && product.sizes.every((s) => !isSizeAvailable(s)) && (
+                  <p className="mt-2 text-xs text-red-400" data-testid="all-sizes-sold-out">All sizes are sold out.</p>
+                )}
               </div>
             )}
 
@@ -370,16 +398,29 @@ export default function ProductDetail() {
               <div className="mb-8">
                 <label className="block text-sm font-medium text-[#C0C0C0] uppercase tracking-wider mb-3">Set size</label>
                 <div className="flex flex-wrap gap-2">
-                  {product.sizes.map((size) => (
-                    <button
-                      key={size}
-                      onClick={() => setSelectedSize(size)}
-                      className={`min-h-[44px] min-w-[52px] px-4 py-2 border transition-all ${selectedSize === size ? 'border-[#39FF14] bg-[#39FF14]/10 text-[#39FF14]' : 'border-white/20 text-white hover:border-white/40'}`}
-                      data-testid={`unified-size-${size}`}
-                    >
-                      {size}
-                    </button>
-                  ))}
+                  {product.sizes.map((size) => {
+                    const available = isSizeAvailable(size);
+                    const isSelected = selectedSize === size;
+                    return (
+                      <button
+                        key={size}
+                        onClick={() => available && setSelectedSize(size)}
+                        disabled={!available}
+                        aria-disabled={!available}
+                        className={`relative min-h-[44px] min-w-[52px] px-4 py-2 border transition-all ${
+                          !available
+                            ? 'border-white/10 text-[#4B5563] bg-[#0A0A0A] cursor-not-allowed line-through'
+                            : isSelected
+                              ? 'border-[#39FF14] bg-[#39FF14]/10 text-[#39FF14]'
+                              : 'border-white/20 text-white hover:border-white/40'
+                        }`}
+                        data-testid={`unified-size-${size}`}
+                        title={available ? undefined : 'Sold out'}
+                      >
+                        {size}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             )}

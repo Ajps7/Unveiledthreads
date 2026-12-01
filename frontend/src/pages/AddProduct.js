@@ -28,6 +28,7 @@ export default function AddProduct() {
     stock: '',
     images: [],
     sizes: [],
+    stock_by_size: {},
     colour: '',
     material: '',
     gender: 'unisex',
@@ -64,11 +65,27 @@ export default function AddProduct() {
   }, [user, authLoading, navigate]);
 
   const toggleSize = (size) => {
+    setForm((prev) => {
+      const nowSelected = !prev.sizes.includes(size);
+      const nextSizes = nowSelected
+        ? [...prev.sizes, size]
+        : prev.sizes.filter((s) => s !== size);
+      // Keep stock_by_size in lockstep with the selected sizes so a
+      // deselected size doesn't leave a ghost quantity in the payload.
+      const nextStock = { ...prev.stock_by_size };
+      if (nowSelected) {
+        nextStock[size] = nextStock[size] ?? 0;
+      } else {
+        delete nextStock[size];
+      }
+      return { ...prev, sizes: nextSizes, stock_by_size: nextStock };
+    });
+  };
+
+  const setSizeQty = (size, qty) => {
     setForm((prev) => ({
       ...prev,
-      sizes: prev.sizes.includes(size)
-        ? prev.sizes.filter((s) => s !== size)
-        : [...prev.sizes, size],
+      stock_by_size: { ...prev.stock_by_size, [size]: qty },
     }));
   };
 
@@ -116,8 +133,17 @@ export default function AddProduct() {
       }
     }
 
-    // Pre-order allows stock=0 so we only enforce presence, not > 0.
-    if (form.stock === '' || parseInt(form.stock) < 0) { setError('Stock quantity is required (0 is allowed for pre-orders)'); return; }
+    // Per-size stock validation. Applies to single + unified-set listings
+    // (split sets use pooled stock for now). A pre-order listing may have
+    // every size at 0 — it sells against preorder_limit, not live stock.
+    const usesPerSizeStock = !isSet || form.sizing_mode === 'unified';
+    if (usesPerSizeStock && form.sizes.length > 0) {
+      const hasAny = form.sizes.some((s) => (form.stock_by_size[s] || 0) > 0);
+      if (!form.is_preorder && !hasAny) {
+        setError('Set a quantity greater than 0 on at least one size'); return;
+      }
+    }
+
     if (form.is_preorder) {
       if (!form.preorder_ship_date) { setError('Pick an expected ship date for the pre-order'); return; }
       const shipDate = new Date(form.preorder_ship_date);
@@ -132,6 +158,14 @@ export default function AddProduct() {
       // discoverable on the shop. Brand can still override if they want.
       const category = isSet && form.category === '' ? 'Tracksuits & Sets' : form.category;
 
+      // Compute pooled stock from the per-size dict — the backend derives
+      // this too, but we send a sensible number so legacy readers still see
+      // a plausible value even before they refresh the product doc.
+      const usesSBS = !isSet || form.sizing_mode === 'unified';
+      const pooledFromSizes = usesSBS
+        ? Object.values(form.stock_by_size || {}).reduce((a, b) => a + (parseInt(b, 10) || 0), 0)
+        : (form.stock === '' ? 0 : parseInt(form.stock) || 0);
+
       const payload = {
         name: form.name.trim(),
         description: form.description.trim(),
@@ -139,7 +173,7 @@ export default function AddProduct() {
         shipping_cost: parseFloat(form.shipping_cost) || 0,
         category,
         images: form.images,
-        stock: parseInt(form.stock),
+        stock: pooledFromSizes,
         colour: form.colour || null,
         material: form.material || null,
         gender: form.gender,
@@ -151,6 +185,13 @@ export default function AddProduct() {
         preorder_note: form.is_preorder && form.preorder_note?.trim() ? form.preorder_note.trim() : null,
         listing_type: form.listing_type,
       };
+
+      if (usesSBS) {
+        // Only include quantities for currently-selected sizes
+        const sbs = {};
+        for (const s of form.sizes) sbs[s] = parseInt(form.stock_by_size[s] || 0, 10) || 0;
+        payload.stock_by_size = sbs;
+      }
 
       if (!isSet) {
         payload.sizes = form.sizes;
@@ -287,7 +328,12 @@ export default function AddProduct() {
           {form.listing_type === 'set' ? (
             <SetBuilder form={form} setForm={setForm} />
           ) : (
-            <ProductSizes sizes={form.sizes} onToggle={toggleSize} />
+            <ProductSizes
+              sizes={form.sizes}
+              stockBySize={form.stock_by_size}
+              onToggle={toggleSize}
+              onQtyChange={setSizeQty}
+            />
           )}
 
           <ProductPricing form={form} setForm={setForm} />

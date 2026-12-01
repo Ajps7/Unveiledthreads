@@ -288,12 +288,50 @@ export function EditListingDialog({ editProduct, editForm, setEditForm, saving, 
                 {ALL_SIZES.map((size) => (
                   <button key={size} type="button" onClick={() => {
                     const sizes = editForm.sizes || [];
-                    setEditForm({ ...editForm, sizes: sizes.includes(size) ? sizes.filter(s => s !== size) : [...sizes, size] });
+                    const nowSelected = !sizes.includes(size);
+                    const nextSizes = nowSelected ? [...sizes, size] : sizes.filter(s => s !== size);
+                    const nextStock = { ...(editForm.stock_by_size || {}) };
+                    if (nowSelected) nextStock[size] = nextStock[size] ?? 0;
+                    else delete nextStock[size];
+                    setEditForm({ ...editForm, sizes: nextSizes, stock_by_size: nextStock });
                   }} className={`px-3 py-1 border text-xs ${(editForm.sizes || []).includes(size) ? 'border-[#39FF14] bg-[#39FF14]/10 text-[#39FF14]' : 'border-white/20 text-[#9CA3AF]'}`}>
                     {size}
                   </button>
                 ))}
               </div>
+              {(editForm.sizes || []).length > 0 && (
+                <div className="mt-3 border-t border-white/10 pt-3">
+                  <p className="text-[10px] uppercase tracking-wider text-[#C0C0C0] mb-2">Quantity per size</p>
+                  {editForm._legacy_stock_prompt && (
+                    <p className="text-[11px] text-yellow-300 mb-2" data-testid="edit-legacy-stock-prompt">
+                      Set a real quantity for each size — this listing used a single pooled number before.
+                    </p>
+                  )}
+                  <div className="grid grid-cols-3 gap-1.5" data-testid="edit-size-qty-grid">
+                    {(editForm.sizes || []).map((size) => (
+                      <label key={size} className="flex items-center gap-1.5 border border-white/10 bg-[#0F0F0F] px-2 py-1">
+                        <span className="text-[10px] text-[#C0C0C0] w-6">{size}</span>
+                        <input
+                          type="number"
+                          min={0}
+                          max={100000}
+                          value={(editForm.stock_by_size || {})[size] ?? ''}
+                          onChange={(e) => {
+                            const n = e.target.value === '' ? 0 : Math.max(0, parseInt(e.target.value, 10) || 0);
+                            setEditForm({
+                              ...editForm,
+                              stock_by_size: { ...(editForm.stock_by_size || {}), [size]: n },
+                            });
+                          }}
+                          placeholder="0"
+                          className="flex-1 min-w-0 bg-transparent border border-white/10 px-1.5 py-0.5 text-xs text-white focus:border-[#39FF14] focus:outline-none"
+                          data-testid={`edit-size-qty-${size}`}
+                        />
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           ) : (
             <div className="grid grid-cols-2 gap-3">

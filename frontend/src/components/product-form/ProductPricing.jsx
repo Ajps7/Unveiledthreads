@@ -3,8 +3,21 @@ import { calcBuyerFee } from '../../lib/fees';
 
 /**
  * Price / shipping / stock inputs + live "buyer sees" preview.
+ *
+ * Stock behaviour (updated 2026-11): for single listings and unified sets
+ * the brand enters stock per size in `ProductSizes`, so this component
+ * shows a READ-ONLY total derived from `stock_by_size`. Split sets still
+ * use the pooled `stock` input (per-size stock is a later extension).
  */
 export function ProductPricing({ form, setForm }) {
+  const isSet = form.listing_type === 'set';
+  const isSplitSet = isSet && form.sizing_mode === 'split';
+  const usesPerSizeStock = !isSplitSet; // single + unified set
+
+  const perSizeTotal = usesPerSizeStock
+    ? Object.values(form.stock_by_size || {}).reduce((a, b) => a + (parseInt(b, 10) || 0), 0)
+    : 0;
+
   return (
     <div className="border border-white/10 bg-[#0A0A0A] p-6 mb-6">
       <h2 className="text-lg font-bold text-white uppercase mb-4" style={{ fontFamily: 'Clash Display, sans-serif' }}>
@@ -47,17 +60,31 @@ export function ProductPricing({ form, setForm }) {
 
         <div>
           <label className="block text-sm font-medium text-[#C0C0C0] uppercase tracking-wider mb-2">
-            Total Stock *
+            {usesPerSizeStock ? 'Total Stock (auto)' : 'Total Stock *'}
           </label>
-          <Input
-            type="number"
-            min="1"
-            value={form.stock}
-            onChange={(e) => setForm({ ...form, stock: e.target.value })}
-            className="input-brutalist"
-            placeholder="50"
-            data-testid="product-stock-input"
-          />
+          {usesPerSizeStock ? (
+            <div
+              className="input-brutalist flex items-center text-white bg-[#0F0F0F]"
+              data-testid="product-stock-derived"
+            >
+              {perSizeTotal}
+            </div>
+          ) : (
+            <Input
+              type="number"
+              min="1"
+              value={form.stock}
+              onChange={(e) => setForm({ ...form, stock: e.target.value })}
+              className="input-brutalist"
+              placeholder="50"
+              data-testid="product-stock-input"
+            />
+          )}
+          <p className="text-xs text-[#9CA3AF] mt-1">
+            {usesPerSizeStock
+              ? 'Summed from the per-size quantities below.'
+              : 'Pooled total for this split set (per-size stock coming later).'}
+          </p>
         </div>
       </div>
 

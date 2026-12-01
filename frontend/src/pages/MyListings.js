@@ -134,6 +134,15 @@ export default function MyListings() {
 
   const openEdit = (product) => {
     setEditProduct(product);
+    // Pre-load stock_by_size. For a LEGACY listing (no stock_by_size yet)
+    // we zero every selected size and show a prompt so the brand enters
+    // real per-size quantities before saving. Spec: "pre-fill each selected
+    // size's qty as blank/0 and prompt the brand to set real per-size quantities."
+    const legacy = product.stock_by_size == null;
+    const loadedStock = {};
+    for (const s of (product.sizes || [])) {
+      loadedStock[s] = legacy ? 0 : (product.stock_by_size?.[s] ?? 0);
+    }
     setEditForm({
       name: product.name,
       description: product.description,
@@ -142,6 +151,8 @@ export default function MyListings() {
       category: product.category,
       stock: product.stock.toString(),
       sizes: product.sizes || [],
+      stock_by_size: loadedStock,
+      _legacy_stock_prompt: legacy && (product.sizes || []).length > 0,
       images: product.images || [],
       // ---- Set fields (safe defaults so a single item can convert cleanly) ----
       listing_type: product.listing_type || 'single',
@@ -191,6 +202,8 @@ export default function MyListings() {
     setSaving(true);
     try {
       const isSet = editForm.listing_type === 'set';
+      const usesSBS = !isSet || editForm.sizing_mode === 'unified';
+
       // Validate pre-order toggle BEFORE building the payload so we surface a
       // single friendly error (instead of a backend 422 for a past ship date).
       if (editForm.is_preorder) {
@@ -202,13 +215,28 @@ export default function MyListings() {
           alert('Ships-by date must be in the future'); setSaving(false); return;
         }
       }
+
+      // Per-size stock validation (single + unified set). Pre-orders may
+      // be all-zero.
+      if (usesSBS && (editForm.sizes || []).length > 0 && !editForm.is_preorder) {
+        const hasAny = (editForm.sizes || []).some((s) => (editForm.stock_by_size?.[s] || 0) > 0);
+        if (!hasAny) {
+          alert('Set a quantity greater than 0 on at least one size'); setSaving(false); return;
+        }
+      }
+
+      // Derive pooled stock from per-size when applicable
+      const pooled = usesSBS
+        ? Object.values(editForm.stock_by_size || {}).reduce((a, b) => a + (parseInt(b, 10) || 0), 0)
+        : parseInt(editForm.stock) || 0;
+
       const payload = {
         name: editForm.name,
         description: editForm.description,
         price: parseFloat(editForm.price),
         shipping_cost: parseFloat(editForm.shipping_cost) || 0,
         category: editForm.category,
-        stock: parseInt(editForm.stock),
+        stock: pooled,
         images: editForm.images,
         listing_type: editForm.listing_type,
         // ---- Pre-order persistence ----
@@ -219,6 +247,15 @@ export default function MyListings() {
         preorder_limit: editForm.is_preorder && editForm.preorder_limit ? parseInt(editForm.preorder_limit) : null,
         preorder_note: editForm.is_preorder && editForm.preorder_note?.trim() ? editForm.preorder_note.trim() : null,
       };
+      if (usesSBS) {
+        // Only include qtys for currently-selected sizes
+        const sbs = {};
+        for (const s of (editForm.sizes || [])) sbs[s] = parseInt(editForm.stock_by_size?.[s] || 0, 10) || 0;
+        payload.stock_by_size = sbs;
+      } else {
+        // Split sets opt out — explicitly clear
+        payload.stock_by_size = null;
+      }
       if (!isSet) {
         payload.sizes = editForm.sizes;
         // Explicitly clear set fields so single→set→single round-trips are clean.
@@ -438,8 +475,21 @@ export default function MyListings() {
                       </div>
                       <span className="badge-category text-[10px]">{product.category}</span>
                     </div>
-                    <p className="text-xs text-[#9CA3AF] mb-3">
-                      Sizes: {product.sizes?.join(', ') || 'None'}
+                    <p className="text-xs text-[#9CA3AF] mb-3" data-testid={`listing-sizes-${product.id}`}>
+                      {product.stock_by_size && Object.keys(product.stock_by_size).length > 0 ? (
+                        <>Stock:{' '}
+                          {(product.sizes || []).map((s, i) => {
+                            const q = product.stock_by_size[s] ?? 0;
+                            return (
+                              <span key={s} className={q > 0 ? 'text-[#C0C0C0]' : 'text-red-400'}>
+                                {i > 0 ? ' · ' : ''}{s}:{q}
+                              </span>
+                            );
+                          })}
+                        </>
+                      ) : (
+                        <>Sizes: {product.sizes?.join(', ') || 'None'}</>
+                      )}
                       {product.shipping_cost > 0 ? ` · Shipping: £${product.shipping_cost.toFixed(2)}` : ' · Free shipping'}
                     </p>
 
