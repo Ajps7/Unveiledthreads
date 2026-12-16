@@ -508,9 +508,9 @@ export default function ProductDetail() {
               </div>
             )}
 
-            <div className="flex gap-4 mb-4">
+            <div className="flex flex-col sm:flex-row gap-3 mb-4">
               <Button
-                className="btn-secondary flex-1"
+                className="btn-primary flex-1 min-h-[48px] text-base"
                 disabled={(!product.is_preorder && product.stock === 0) || preorderFull || !sizeChoiceComplete || product.seller_payments_ready === false}
                 onClick={handleAddToCart}
                 data-testid="add-to-cart-button"
@@ -519,7 +519,7 @@ export default function ProductDetail() {
                 Add to Cart
               </Button>
               <Button
-                className="btn-primary flex-1"
+                className="btn-secondary flex-1 min-h-[48px]"
                 disabled={(!product.is_preorder && product.stock === 0) || preorderFull || !sizeChoiceComplete || purchasing || product.seller_payments_ready === false}
                 onClick={handlePurchase}
                 data-testid="buy-now-button"
