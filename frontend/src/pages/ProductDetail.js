@@ -3,7 +3,7 @@ import { useParams, Link, useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
-import { ArrowLeft, MapPin, ShoppingBag, ShoppingCart, Loader2, Star, Truck, MessageSquare, Send, ThumbsUp, Info, Tag } from 'lucide-react';
+import { ArrowLeft, MapPin, ShoppingBag, ShoppingCart, Check, Loader2, Star, Truck, MessageSquare, Send, ThumbsUp, Info, Tag } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { ProductDescription } from '../components/product/ProductDescription';
@@ -63,6 +63,7 @@ export default function ProductDetail() {
   const [selectedBottomSize, setSelectedBottomSize] = useState('');
   const [loading, setLoading] = useState(true);
   const [purchasing, setPurchasing] = useState(false);
+  const [addedFlash, setAddedFlash] = useState(false);
   const [reviews, setReviews] = useState({ reviews: [], count: 0, avg_product_rating: 0, avg_brand_rating: 0 });
   const [showFeeInfo, setShowFeeInfo] = useState(false);
   const [referralCredit, setReferralCredit] = useState(0);
@@ -180,14 +181,19 @@ export default function ProductDetail() {
     const line = buildCartLine();
     const result = addItem(line);
     if (result.ok) {
-      navigate('/cart');
+      // Brief "Added" confirmation on both the main CTA and the mobile
+      // sticky bar. Stays on-page so buyers can keep browsing images; a
+      // follow-up tap on the cart badge takes them to the cart.
+      setAddedFlash(true);
+      window.setTimeout(() => setAddedFlash(false), 1400);
       return;
     }
     if (result.reason === 'different_brand') {
       const msg = `Your cart has items from ${result.currentBrandName}. Replace them with items from ${result.incomingBrandName}?`;
       if (window.confirm(msg)) {
         replaceWith(line);
-        navigate('/cart');
+        setAddedFlash(true);
+        window.setTimeout(() => setAddedFlash(false), 1400);
       }
     }
   };
@@ -515,8 +521,11 @@ export default function ProductDetail() {
                 onClick={handleAddToCart}
                 data-testid="add-to-cart-button"
               >
-                <ShoppingCart className="w-5 h-5 mr-2" />
-                Add to Cart
+                {addedFlash ? (
+                  <><Check className="w-5 h-5 mr-2" /> Added</>
+                ) : (
+                  <><ShoppingCart className="w-5 h-5 mr-2" /> Add to Cart</>
+                )}
               </Button>
               <Button
                 className="btn-secondary flex-1 min-h-[48px]"
@@ -609,34 +618,55 @@ export default function ProductDetail() {
         <ProductComments productId={id} user={user} />
       </div>
 
-      {/* Sticky mobile Buy bar — hides above `lg`. Keeps the primary CTA in
-          thumb-reach as the buyer scrolls through images, description,
-          reviews, and comments. */}
+      {/* Sticky mobile purchase bar — hides above `lg`. Keeps the focal CTA
+          (Add to Cart, matching the new tile design) in thumb-reach as the
+          buyer scrolls through images, description, reviews, comments. Add
+          to Cart stays on-page (flashes "Added") so buyers can keep
+          browsing; Buy Now is the compact secondary action for the
+          "I-know-what-I-want" case. iOS safe-area padding so it doesn't
+          hide under the home indicator. */}
       <div
-        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-[#050505]/95 backdrop-blur-sm border-t border-white/10 px-4 py-3 flex items-center gap-3"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-[#050505]/95 backdrop-blur-sm border-t border-white/10 px-4 pt-3 pb-3 flex items-center gap-2"
+        style={{ paddingBottom: 'calc(0.75rem + env(safe-area-inset-bottom, 0px))' }}
         data-testid="pdp-mobile-sticky-buy"
       >
-        <div className="flex-1 min-w-0">
-          <p className="text-[10px] uppercase tracking-wider text-[#9CA3AF]">Total</p>
-          <p className="text-lg font-bold text-white truncate">£{totalPrice.toFixed(2)}</p>
+        <div className="flex-shrink-0 min-w-0 mr-1">
+          <p className="text-[10px] uppercase tracking-wider text-[#9CA3AF] leading-tight">Total</p>
+          <p className="text-base font-bold text-white truncate" data-testid="pdp-mobile-sticky-total">
+            £{totalPrice.toFixed(2)}
+          </p>
         </div>
         <Button
-          className="btn-primary flex-[2] min-h-[48px]"
+          className="btn-primary flex-1 min-h-[48px] text-sm px-3"
+          disabled={(!product.is_preorder && product.stock === 0) || preorderFull || !sizeChoiceComplete || product.seller_payments_ready === false}
+          onClick={handleAddToCart}
+          data-testid="pdp-mobile-add-to-cart-button"
+          aria-label={addedFlash ? 'Added to cart' : 'Add to cart'}
+        >
+          {addedFlash ? (
+            <><Check className="w-4 h-4 mr-1.5" /> Added</>
+          ) : product.seller_payments_ready === false ? (
+            'Payments off'
+          ) : preorderFull ? (
+            'Pre-order full'
+          ) : !sizeChoiceComplete ? (
+            isSplitSet ? 'Pick top + bottom' : 'Pick a size'
+          ) : product.is_preorder ? (
+            <><ShoppingCart className="w-4 h-4 mr-1.5" /> Pre-order</>
+          ) : (
+            <><ShoppingCart className="w-4 h-4 mr-1.5" /> Add to cart</>
+          )}
+        </Button>
+        <Button
+          className="btn-secondary min-h-[48px] px-3 text-xs"
           disabled={(!product.is_preorder && product.stock === 0) || preorderFull || !sizeChoiceComplete || purchasing || product.seller_payments_ready === false}
           onClick={handlePurchase}
           data-testid="pdp-mobile-buy-button"
+          aria-label="Buy now"
         >
           {purchasing
-            ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Processing</>
-            : product.seller_payments_ready === false
-              ? 'Payments unavailable'
-              : preorderFull
-                ? 'Pre-order full'
-                : !sizeChoiceComplete
-                  ? (isSplitSet ? 'Pick top + bottom' : 'Pick a size')
-                  : product.is_preorder
-                    ? <><ShoppingBag className="w-4 h-4 mr-2" /> Pre-order</>
-                    : <><ShoppingBag className="w-4 h-4 mr-2" /> Buy now</>}
+            ? <Loader2 className="w-4 h-4 animate-spin" />
+            : <ShoppingBag className="w-4 h-4" />}
         </Button>
       </div>
     </div>
