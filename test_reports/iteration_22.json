@@ -1,0 +1,24 @@
+{
+  "summary": "Frontend-only verification of the ProductCard two-line brand/category meta and the Tailwind future.hoverOnlyWhenSupported sticky-hover fix. All 11 requested checks passed.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "All grids (mobile)", "issues": ["Already there before this change: the cookie banner (data-testid=cookie-banner, fixed bottom-24, z-[100]) covers the CTA of the bottom card row on 375px until it is dismissed."]},
+      {"screen": "Product tiles", "issues": ["Already there before this change: many seeded test products have broken image URLs, so the alt text shows (test data, not a code bug)."]}
+    ]
+  },
+  "test_report_links": [],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "titleCaseCategory only splits on '-', so a category like 'co-ord' becomes 'Co-Ord'. This is cosmetic and only matters for hyphenated multi-word slugs.",
+    "The brand title uses only product.brand_name, but buildCartLine falls back to product.brand?.brand_name. If an API ever returns the nested brand only, the brand line shows nbsp. Consider using the same fallback in both places."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "N/A (skipped)", "frontend": "100% (11/11)"},
+  "seed_data_creation": "None. Temporarily wishlisted products as testbrand@example.com and reverted every toggle. Cart lines were added in localStorage of the test browser only.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Verified at 320/375/430: product-brand-{id} and product-category-{id} sit on separate lines (category top > brand bottom, 2px gap), both 10px uppercase, brand rgb(57,255,20) and category rgb(156,163,175), text-overflow ellipsis. 'Analytics Test Brand' truncates at 320/375 and title equals the full name. No product-meta-* elements and no '·'. I mocked the /api/products response with page.route to inject a long category, a null/empty category and a long brand. Each truncates independently, the empty category renders nbsp at the same 15px height, and same-row card heights are identical. Touch context (has_touch, is_mobile): matchMedia('(hover: hover)') is false. Even with forced :hover (c.matches(':hover') true) the border stays rgba(255,255,255,0.1) and the title stays white. Tap + back and tap elsewhere both leave the rest state. Headless desktop Chromium reports hover:none by default, so you must use CDP Emulation.setEmulatedMedia features hover=hover/pointer=fine to test desktop hover. With that, a hovered card shows rgba(57,255,20,0.5) border, green title, 1.04 image scale and CTA fill, and returns to rest on unhover. 61 hover rules sit in @media (hover:hover); the only 4 bare ones are third-party/scrollbar. At 1280px: 4 cards across, equal height 575, no clipping. Quick-add, the Per-Size picker (M disabled, S/L -> ADDED), pre-order badges and the wishlist heart work on /products, /, /brands/6a46ca8929f8d1b8081c4697 and /wishlist (testbrand@example.com / TestBrand1!)."
+}
