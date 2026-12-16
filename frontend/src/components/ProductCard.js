@@ -232,19 +232,24 @@ export default function ProductCard({ product, isWishlisted = false, onWishlistT
 
       {/* Info — grows so the price/CTA row is pinned to the bottom of every card */}
       <div className="flex flex-col flex-1 p-4 border-t border-white/10 gap-2 min-w-0">
-        {/* Brand · Category meta line. Brand stays neon; category is muted
-            secondary text. Single `truncate` on the whole line means it
-            CAN'T overflow at any card width (long "Tracksuits",
-            "Accessories" etc. now gracefully ellipsise). */}
+        {/* Brand · Category meta line. Brand name truncates with an
+            ellipsis while the category stays in view (shrink-0), so on
+            narrow mobile tiles a long brand like "Analytics Test Brand"
+            becomes "Analytics Test…" and the category "· Hoodies" still
+            shows — the user never loses the category to truncation. The
+            outer flex has `min-w-0` so the inner truncate works. */}
         <p
-          className="text-[10px] uppercase tracking-wider font-medium truncate min-w-0"
+          className="flex items-center gap-1 text-[10px] uppercase tracking-wider font-medium min-w-0"
           data-testid={`product-meta-${product.id}`}
         >
-          <span className="text-[#39FF14]">{product.brand_name}</span>
+          <span className="text-[#39FF14] truncate min-w-0">{product.brand_name}</span>
           {product.category && (
             <>
-              <span className="text-[#9CA3AF] mx-1.5">·</span>
-              <span className="text-[#9CA3AF]" data-testid={`product-category-${product.id}`}>
+              <span className="text-[#9CA3AF] shrink-0">·</span>
+              <span
+                className="text-[#9CA3AF] shrink-0"
+                data-testid={`product-category-${product.id}`}
+              >
                 {titleCaseCategory(product.category)}
               </span>
             </>
@@ -305,7 +310,7 @@ export default function ProductCard({ product, isWishlisted = false, onWishlistT
           disabled={outOfStock || adding}
           className={`${ctaBase} ${ctaOutlined} mt-2`}
           data-testid={`quick-add-${product.id}`}
-          aria-label={outOfStock ? 'Sold out' : 'Add to cart'}
+          aria-label={addedFlash ? 'Added to cart' : (outOfStock ? 'Sold out' : (product.is_preorder ? 'Pre-order' : 'Add to cart'))}
         >
           {addedFlash ? (
             <><Check className="w-4 h-4 shrink-0" /><span>Added</span></>

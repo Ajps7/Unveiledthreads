@@ -1,0 +1,45 @@
+{
+  "summary": "Frontend-only test of the ProductCard mobile tile fix (Brand · Category meta line, price-only row, outlined CTA). I tested at 375x812 and 1280x900 on /products, /, /brands/:id and /wishlist (logged in as testbrand), plus the PDP. All 15 requested checks passed. One minor design point: at 375px a long brand name pushes the category out of view.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Product tile, 375px (152px-wide cards)", "issues": [
+        "The meta line truncates correctly with an ellipsis and no clipping. But with 'Analytics Test Brand' it shows only 'ANALYTICS TEST B…', so the category never appears on mobile for long brand names. Possible fixes: let the brand span truncate and keep the category span shrink-0, or put the category on its own truncated line under md.",
+        "When the inline size picker opens on one card, that card gets taller and the other card in the row stretches with it, so the price/CTA no longer line up across the row while the picker is open. Expected, but worth knowing.",
+        "Many test products have broken images and show their alt text (e.g. 'Dedupe', 'Per-Size Test'). This is a seed-data issue, not a component bug."
+      ]}
+    ]
+  },
+  "passed_checks": [
+    "375px: there is no .badge-category on any tile, and the meta line has text-overflow: ellipsis with no card overflow",
+    "The price row has a single child (the price), bold 700 and white",
+    "CTA at rest has a transparent background, a 1px rgb(57,255,20) border, green text and a green icon. On hover it fills rgb(57,255,20) with black text over a 0.2s transition",
+    "Labels ADD TO CART and PRE-ORDER stay on one line: label height 16px equals the line-height and scrollWidth equals clientWidth (116px)",
+    "CTA height is 44px on mobile",
+    "Per-Size Test quick-add opens the picker. M is disabled with line-through. Choosing L adds to cart: the cart-badge goes from none to 1 and the CTA shows a solid 'ADDED' with a check for about 1.2s, then goes back to outlined. The URL never changes",
+    "Clicking the disabled M size or the picker label does not navigate. Clicking the title navigates to the PDP",
+    "Mobile: every card in a row is 392px tall and the price/CTA tops match, including pre-order vs non-pre-order cards",
+    "Desktop 1280: 4 columns, every card 278x558, CTA tops aligned, same outlined style",
+    "Home, BrandProfile and Wishlist render the same outlined card",
+    "Wishlist heart toggles the aria-label without navigating (I restored the original state afterwards)",
+    "The PRE-ORDER pill and the 'Ships 2027-03-15' badge render",
+    "PDP add-to-cart-button is still solid btn-primary: rgb(57,255,20) background, black text"
+  ],
+  "test_report_links": [],
+  "action_items": [
+    "Optional: on mobile, make the category stay visible when the brand name is long (brand span truncates, category span shrink-0)."
+  ],
+  "critical_code_review_comments": [
+    "The quick-add <button> sits inside the card <Link> (<a>). Interactive content inside an anchor is invalid HTML and can confuse screen readers. It works because of preventDefault/stopPropagation; consider a stretched-link pattern instead.",
+    "The CTA's aria-label is always 'Add to cart', even when the visible label is 'Pre-order' or 'Added'. The aria-label overrides the visible text for assistive tech.",
+    "I did not exercise the sold-out tile CTA state at runtime because no sold-out product was in the first grid. Per the code it is muted grey and disabled."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "N/A", "frontend": "100%"},
+  "seed_data_creation": "None. Wishlist add was reverted, and the cart lives only in the test browser's localStorage.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "ProductCard testids: product-card-{id}, product-meta-{id}, product-category-{id}, product-price-{id}, quick-add-{id}, quick-size-picker-{id}, quick-size-{id}-{size}, wishlist-toggle-{id}, preorder-badge-{id}, preorder-ship-by-{id}. The header cart count is data-testid=cart-badge. Dismiss the cookie banner with the 'Got it' button. Per-Size Test id is 6b0f37190db3cf53c0f4cac2 (brand 6a46ca8929f8d1b8081c4697)."
+}
