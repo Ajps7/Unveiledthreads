@@ -153,18 +153,20 @@ export default function ProductCard({ product, isWishlisted = false, onWishlistT
 
   const ctaLabel = outOfStock ? 'Sold out' : (product.is_preorder ? 'Pre-order' : 'Add to cart');
 
-  // Styling: neon-green fill, black bold text, full-width. Size min 44px.
-  // Always visible on mobile (no hover) — on desktop a translateY reveal
-  // on card hover gives it a tactile, polished entrance without hiding it
-  // behind pure `opacity:0` which makes screen readers skip it.
+  // Subtle outlined CTA (updated 2026-12): reads photo-first at rest and
+  // fills on interaction. The visual height is ~40px; the tap target is
+  // extended to ≥44px with `py-2.5` (10px top+bottom + ~20px content).
+  // `whitespace-nowrap` keeps the label on one line at 2-col mobile widths
+  // alongside shrink-0 icon + tight `gap-1.5`, so "Add to cart" (longest
+  // non-disabled label) never wraps.
   const ctaBase =
-    'w-full min-h-[44px] flex items-center justify-center gap-2 text-sm font-bold uppercase tracking-wider transition-all duration-200 select-none';
-  const ctaFilled =
-    addedFlash
-      ? 'bg-white text-black'
-      : outOfStock
-        ? 'bg-white/5 text-[#9CA3AF] cursor-not-allowed border border-white/10'
-        : 'bg-[#39FF14] text-black hover:bg-white';
+    'w-full py-2.5 min-h-[44px] flex items-center justify-center gap-1.5 font-bold uppercase whitespace-nowrap ' +
+    'text-xs tracking-wide sm:text-sm sm:tracking-wider select-none transition-all duration-200';
+  const ctaOutlined = addedFlash
+    ? 'bg-[#39FF14] text-black border border-[#39FF14]'  // brief fill confirmation
+    : outOfStock
+      ? 'bg-transparent text-[#6B7280] border border-white/15 cursor-not-allowed'
+      : 'bg-transparent text-[#39FF14] border border-[#39FF14] hover:bg-[#39FF14] hover:text-black active:bg-[#39FF14] active:text-black';
 
   return (
     <Link
@@ -229,27 +231,36 @@ export default function ProductCard({ product, isWishlisted = false, onWishlistT
       </div>
 
       {/* Info — grows so the price/CTA row is pinned to the bottom of every card */}
-      <div className="flex flex-col flex-1 p-4 border-t border-white/10 gap-2">
-        <p className="text-[10px] text-[#39FF14] uppercase tracking-wider font-medium truncate">
-          {product.brand_name}
+      <div className="flex flex-col flex-1 p-4 border-t border-white/10 gap-2 min-w-0">
+        {/* Brand · Category meta line. Brand stays neon; category is muted
+            secondary text. Single `truncate` on the whole line means it
+            CAN'T overflow at any card width (long "Tracksuits",
+            "Accessories" etc. now gracefully ellipsise). */}
+        <p
+          className="text-[10px] uppercase tracking-wider font-medium truncate min-w-0"
+          data-testid={`product-meta-${product.id}`}
+        >
+          <span className="text-[#39FF14]">{product.brand_name}</span>
+          {product.category && (
+            <>
+              <span className="text-[#9CA3AF] mx-1.5">·</span>
+              <span className="text-[#9CA3AF]" data-testid={`product-category-${product.id}`}>
+                {titleCaseCategory(product.category)}
+              </span>
+            </>
+          )}
         </p>
 
         <h3
-          className="text-white font-medium text-sm leading-snug line-clamp-2 min-h-[2.6em] group-hover:text-[#39FF14] transition-colors"
+          className="text-white font-medium text-sm leading-snug line-clamp-2 min-h-[2.6em] min-w-0 group-hover:text-[#39FF14] transition-colors"
         >
           {product.name}
         </h3>
 
-        {/* Pinned to the bottom — price + category */}
-        <div className="mt-auto flex items-center justify-between gap-2 pt-1">
-          <span className="text-white font-bold text-base" data-testid={`product-price-${product.id}`}>
+        {/* Pinned to the bottom — price only, nothing crowding it. */}
+        <div className="mt-auto pt-1 min-w-0">
+          <span className="text-white font-bold text-base truncate block" data-testid={`product-price-${product.id}`}>
             £{product.price.toFixed(2)}
-          </span>
-          <span
-            className="badge-category text-[10px] whitespace-nowrap"
-            data-testid={`product-category-${product.id}`}
-          >
-            {titleCaseCategory(product.category)}
           </span>
         </div>
 
@@ -285,21 +296,21 @@ export default function ProductCard({ product, isWishlisted = false, onWishlistT
           </div>
         )}
 
-        {/* Primary CTA — always visible on mobile; translate-y reveal on
-            desktop hover so it lands "on top" of the info on pointer-fine
-            devices without ever being hidden on touch. */}
+        {/* Primary CTA — outlined by default, fills on hover/active. One
+            line only: `whitespace-nowrap` on the button + `shrink-0` on the
+            icon + tight gap so "Add to cart" fits a 170px-wide mobile tile. */}
         <button
           type="button"
           onClick={handleQuickAdd}
           disabled={outOfStock || adding}
-          className={`${ctaBase} ${ctaFilled} mt-2`}
+          className={`${ctaBase} ${ctaOutlined} mt-2`}
           data-testid={`quick-add-${product.id}`}
           aria-label={outOfStock ? 'Sold out' : 'Add to cart'}
         >
           {addedFlash ? (
-            <><Check className="w-4 h-4" /> Added</>
+            <><Check className="w-4 h-4 shrink-0" /><span>Added</span></>
           ) : (
-            <><ShoppingCart className="w-4 h-4" /> {ctaLabel}</>
+            <><ShoppingCart className="w-4 h-4 shrink-0" /><span>{ctaLabel}</span></>
           )}
         </button>
       </div>
