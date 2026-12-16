@@ -5,6 +5,14 @@ module.exports = {
     "./src/**/*.{js,jsx,ts,tsx}",
     "./public/index.html"
   ],
+  future: {
+    // Only apply `hover:` variants on devices that truly support hover.
+    // Fixes "sticky hover" on iOS: after tapping a tile the green border /
+    // green title used to linger because mobile browsers keep :hover active
+    // until the next tap elsewhere. With this flag Tailwind wraps every
+    // hover: utility in `@media (hover: hover)`.
+    hoverOnlyWhenSupported: true,
+  },
   theme: {
   	extend: {
   		borderRadius: {

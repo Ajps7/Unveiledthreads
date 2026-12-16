@@ -232,28 +232,25 @@ export default function ProductCard({ product, isWishlisted = false, onWishlistT
 
       {/* Info — grows so the price/CTA row is pinned to the bottom of every card */}
       <div className="flex flex-col flex-1 p-4 border-t border-white/10 gap-2 min-w-0">
-        {/* Brand · Category meta line. Brand name truncates with an
-            ellipsis while the category stays in view (shrink-0), so on
-            narrow mobile tiles a long brand like "Analytics Test Brand"
-            becomes "Analytics Test…" and the category "· Hoodies" still
-            shows — the user never loses the category to truncation. The
-            outer flex has `min-w-0` so the inner truncate works. */}
+        {/* Brand on its own line, category on its own line. Each truncates
+            independently so they never compete for width — long category
+            ("Tracksuits & Sets") can't collapse the brand name, and long
+            brand can't collapse the category. The category line is always
+            rendered (empty →  non-breaking space) so a product with no
+            category stays the same height as its neighbours. */}
         <p
-          className="flex items-center gap-1 text-[10px] uppercase tracking-wider font-medium min-w-0"
-          data-testid={`product-meta-${product.id}`}
+          className="block truncate min-w-0 text-[10px] text-[#39FF14] uppercase tracking-wider font-medium"
+          data-testid={`product-brand-${product.id}`}
+          title={product.brand_name || ''}
         >
-          <span className="text-[#39FF14] truncate min-w-0">{product.brand_name}</span>
-          {product.category && (
-            <>
-              <span className="text-[#9CA3AF] shrink-0">·</span>
-              <span
-                className="text-[#9CA3AF] shrink-0"
-                data-testid={`product-category-${product.id}`}
-              >
-                {titleCaseCategory(product.category)}
-              </span>
-            </>
-          )}
+          {product.brand_name || '\u00A0'}
+        </p>
+        <p
+          className="block truncate min-w-0 text-[10px] text-[#9CA3AF] uppercase tracking-wider -mt-1.5"
+          data-testid={`product-category-${product.id}`}
+          title={product.category ? titleCaseCategory(product.category) : ''}
+        >
+          {product.category ? titleCaseCategory(product.category) : '\u00A0'}
         </p>
 
         <h3
